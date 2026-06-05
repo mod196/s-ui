@@ -45,6 +45,12 @@ type Client struct {
 	TotalDown  int64 `json:"totalDown" form:"totalDown" gorm:"default:0;not null"`
 
 	DisableReason string `json:"disableReason" form:"disableReason" gorm:"default:'';not null"`
+
+	PortalEnabled      bool   `json:"portalEnabled" form:"portalEnabled" gorm:"default:false;not null"`
+	PortalEmail        string `json:"portalEmail" form:"portalEmail" gorm:"default:'';not null"`
+	PortalPasswordHash string `json:"-" gorm:"default:'';not null"`
+	PortalPassword     string `json:"portalPassword,omitempty" gorm:"-"`
+	PortalLastLogin    string `json:"portalLastLogin" form:"portalLastLogin" gorm:"default:'';not null"`
 }
 
 type Stats struct {

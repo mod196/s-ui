@@ -46,6 +46,7 @@ func ParseCmd() {
 		fmt.Println("    uri            Show panel URI")
 		fmt.Println("    migrate        migrate form older version")
 		fmt.Println("    setting        set/reset/show settings")
+		fmt.Println("    portal-seed-demo  seed local portal demo clients (debug only)")
 		fmt.Println()
 		adminCmd.Usage()
 		fmt.Println()
@@ -105,6 +106,8 @@ func ParseCmd() {
 			updateSetting(port, path, subPort, subPath)
 			showSetting()
 		}
+	case "portal-seed-demo":
+		seedPortalDemo()
 	default:
 		fmt.Println("Invalid subcommands")
 		flag.Usage()

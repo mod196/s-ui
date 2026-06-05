@@ -10,7 +10,8 @@ import (
 )
 
 const (
-	loginUser = "LOGIN_USER"
+	loginUser    = "LOGIN_USER"
+	portalClient = "PORTAL_CLIENT"
 )
 
 func init() {
@@ -65,5 +66,41 @@ func ClearSession(c *gin.Context) {
 		Path:   "/",
 		MaxAge: -1,
 	})
+	s.Save()
+}
+
+func SetPortalClient(c *gin.Context, clientName string, maxAge int) error {
+	options := sessions.Options{
+		Path:   "/",
+		Secure: false,
+	}
+	if maxAge > 0 {
+		options.MaxAge = maxAge * 60
+	}
+
+	s := sessions.Default(c)
+	s.Set(portalClient, clientName)
+	s.Options(options)
+
+	return s.Save()
+}
+
+func GetPortalClient(c *gin.Context) string {
+	s := sessions.Default(c)
+	obj := s.Get(portalClient)
+	if obj == nil {
+		return ""
+	}
+	objStr, ok := obj.(string)
+	if !ok {
+		return ""
+	}
+	return objStr
+}
+
+func ClearPortalSession(c *gin.Context) {
+	s := sessions.Default(c)
+	s.Delete(portalClient)
+	s.Options(sessions.Options{Path: "/"})
 	s.Save()
 }

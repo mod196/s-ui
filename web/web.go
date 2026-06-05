@@ -103,12 +103,16 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	}
 
 	engine.StaticFS(assetsBasePath, http.FS(assetsFS))
+	engine.StaticFS(base_url+"user/assets/", http.FS(assetsFS))
 
 	group_apiv2 := engine.Group(base_url + "apiv2")
 	apiv2 := api.NewAPIv2Handler(group_apiv2)
 
 	group_api := engine.Group(base_url + "api")
 	api.NewAPIHandler(group_api, apiv2)
+
+	group_portal_api := engine.Group(base_url + "user/api")
+	api.NewPortalHandler(group_portal_api)
 
 	// Serve index.html as the entry point
 	// Handle all other routes by serving index.html
@@ -119,6 +123,10 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		}
 		if !strings.HasPrefix(c.Request.URL.Path, base_url) {
 			c.String(404, "")
+			return
+		}
+		if strings.HasPrefix(c.Request.URL.Path, base_url+"user") {
+			c.HTML(http.StatusOK, "index.html", gin.H{"BASE_URL": base_url})
 			return
 		}
 		if c.Request.URL.Path != base_url+"login" && !api.IsLogin(c) {

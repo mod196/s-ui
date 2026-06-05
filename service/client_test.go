@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alireza0/s-ui/database"
 	"github.com/alireza0/s-ui/database/model"
@@ -145,5 +146,63 @@ func TestQuotaDecreaseDisablesImmediately(t *testing.T) {
 	}
 	if client.DisableReason != DisableReasonQuota {
 		t.Fatalf("expected quota disable reason, got %q", client.DisableReason)
+	}
+}
+
+func TestClientRenameMigratesUserStatsTag(t *testing.T) {
+	setupClientTestDB(t)
+	svc := &ClientService{}
+
+	client := saveClient(t, svc, "new", baseClient("leo"))
+	now := time.Now().Unix()
+	stats := []model.Stats{
+		{DateTime: now, Resource: "user", Tag: "leo", Direction: true, Traffic: 8 * gib},
+		{DateTime: now, Resource: "user", Tag: "leo", Direction: false, Traffic: 2 * gib},
+		{DateTime: now, Resource: "inbound", Tag: "leo", Direction: false, Traffic: 99 * gib},
+	}
+	if err := database.GetDB().Create(&stats).Error; err != nil {
+		t.Fatalf("create stats: %v", err)
+	}
+
+	client.Name = "leo-new"
+	client = saveClient(t, svc, "edit", client)
+
+	var oldUserStats int64
+	if err := database.GetDB().Model(model.Stats{}).
+		Where("resource = ? AND tag = ?", "user", "leo").
+		Count(&oldUserStats).Error; err != nil {
+		t.Fatalf("count old user stats: %v", err)
+	}
+	if oldUserStats != 0 {
+		t.Fatalf("expected old user stats to be migrated, got %d rows", oldUserStats)
+	}
+
+	var newUserTraffic int64
+	if err := database.GetDB().Model(model.Stats{}).
+		Select("sum(traffic)").
+		Where("resource = ? AND tag = ?", "user", client.Name).
+		Scan(&newUserTraffic).Error; err != nil {
+		t.Fatalf("sum new user stats: %v", err)
+	}
+	if newUserTraffic != 10*gib {
+		t.Fatalf("expected migrated user traffic 10 GiB, got %d GiB", newUserTraffic/gib)
+	}
+
+	var inboundStats int64
+	if err := database.GetDB().Model(model.Stats{}).
+		Where("resource = ? AND tag = ?", "inbound", "leo").
+		Count(&inboundStats).Error; err != nil {
+		t.Fatalf("count inbound stats: %v", err)
+	}
+	if inboundStats != 1 {
+		t.Fatalf("expected inbound stats tag to remain unchanged, got %d rows", inboundStats)
+	}
+
+	pool, err := (&StatsService{}).GetTrafficPool()
+	if err != nil {
+		t.Fatalf("get traffic pool: %v", err)
+	}
+	if len(pool.Users) != 1 || pool.Users[0].Name != client.Name || pool.Users[0].Total != 10*gib {
+		t.Fatalf("expected traffic pool to use renamed client only, got %+v", pool.Users)
 	}
 }

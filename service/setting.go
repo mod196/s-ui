@@ -68,6 +68,9 @@ var defaultValueMap = map[string]string{
 	"subURI":                "",
 	"subJsonExt":            "",
 	"subClashExt":           "",
+	"portalAuthMode":        "local",
+	"portalCfTeamDomain":    "",
+	"portalCfAud":           "",
 	"config":                defaultConfig,
 	"version":               config.GetVersion(),
 }
@@ -463,6 +466,18 @@ func (s *SettingService) GetFinalSubURI(host string) (string, error) {
 		port = ""
 	}
 	return protocol + "://" + host + port + (*allSetting)["subPath"], nil
+}
+
+func (s *SettingService) GetPortalAuthMode() (string, error) {
+	return s.getString("portalAuthMode")
+}
+
+func (s *SettingService) GetPortalCfTeamDomain() (string, error) {
+	return s.getString("portalCfTeamDomain")
+}
+
+func (s *SettingService) GetPortalCfAud() (string, error) {
+	return s.getString("portalCfAud")
 }
 
 func (s *SettingService) GetConfig() (string, error) {

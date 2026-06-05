@@ -12,6 +12,7 @@ import (
 	"github.com/alireza0/s-ui/util"
 	"github.com/alireza0/s-ui/util/common"
 
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -46,7 +47,7 @@ func (s *ClientService) GetAll() (*[]model.Client, error) {
 	db := database.GetDB()
 	var clients []model.Client
 	err := db.Model(model.Client{}).
-		Select("`id`, `enable`, `name`, `desc`, `group`, `inbounds`, `up`, `down`, `volume`, `expiry`, `delay_start`, `auto_reset`, `reset_days`, `next_reset`, `total_up`, `total_down`, `disable_reason`").
+		Select("`id`, `enable`, `name`, `desc`, `group`, `inbounds`, `up`, `down`, `volume`, `expiry`, `delay_start`, `auto_reset`, `reset_days`, `next_reset`, `total_up`, `total_down`, `disable_reason`, `portal_enabled`, `portal_email`, `portal_last_login`").
 		Scan(&clients).Error
 	if err != nil {
 		return nil, err
@@ -65,6 +66,10 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		if err != nil {
 			return nil, err
 		}
+		err = s.preparePortalFields(tx, &client, act == "edit")
+		if err != nil {
+			return nil, err
+		}
 		err = s.applyMonthlyQuotaPolicy(tx, &client, act == "new")
 		if err != nil {
 			return nil, err
@@ -76,6 +81,10 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 		if act == "edit" {
 			// Find changed inbounds
 			inboundIds, err = s.findInboundsChanges(tx, &client, false)
+			if err != nil {
+				return nil, err
+			}
+			err = s.migrateUserStatsTagOnRename(tx, client.Id, client.Name)
 			if err != nil {
 				return nil, err
 			}
@@ -96,6 +105,10 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 			return nil, err
 		}
 		for _, client := range clients {
+			err = s.preparePortalFields(tx, client, false)
+			if err != nil {
+				return nil, err
+			}
 			err = s.applyMonthlyQuotaPolicy(tx, client, true)
 			if err != nil {
 				return nil, err
@@ -124,12 +137,20 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 			if err != nil {
 				return nil, err
 			}
+			err = s.preparePortalFields(tx, client, true)
+			if err != nil {
+				return nil, err
+			}
 			changedInboundIds, err := s.findInboundsChanges(tx, client, true)
 			if err != nil {
 				return nil, err
 			}
 			if len(changedInboundIds) > 0 {
 				inboundIds = common.UnionUintArray(inboundIds, changedInboundIds)
+			}
+			err = s.migrateUserStatsTagOnRename(tx, client.Id, client.Name)
+			if err != nil {
+				return nil, err
 			}
 		}
 		if len(inboundIds) > 0 {
@@ -189,6 +210,61 @@ func (s *ClientService) Save(tx *gorm.DB, act string, data json.RawMessage, host
 	}
 
 	return inboundIds, nil
+}
+
+func (s *ClientService) preparePortalFields(tx *gorm.DB, client *model.Client, isEdit bool) error {
+	client.PortalEmail = strings.TrimSpace(strings.ToLower(client.PortalEmail))
+	if client.PortalPassword != "" {
+		hash, err := HashPortalPassword(client.PortalPassword)
+		if err != nil {
+			return err
+		}
+		client.PortalPasswordHash = hash
+	} else if isEdit {
+		var oldHash string
+		err := tx.Model(model.Client{}).Where("id = ?", client.Id).Select("portal_password_hash").Scan(&oldHash).Error
+		if err != nil {
+			return err
+		}
+		client.PortalPasswordHash = oldHash
+	}
+	client.PortalPassword = ""
+
+	if client.PortalEnabled && client.PortalEmail != "" {
+		var count int64
+		err := tx.Model(model.Client{}).
+			Where("id <> ? AND portal_enabled = ? AND lower(portal_email) = ?", client.Id, true, client.PortalEmail).
+			Count(&count).Error
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			return common.NewError("portal email already exists: ", client.PortalEmail)
+		}
+	}
+	return nil
+}
+
+func (s *ClientService) migrateUserStatsTagOnRename(tx *gorm.DB, clientId uint, newName string) error {
+	var oldName string
+	err := tx.Model(model.Client{}).Where("id = ?", clientId).Select("name").Scan(&oldName).Error
+	if err != nil {
+		return err
+	}
+	if oldName == "" || newName == "" || oldName == newName {
+		return nil
+	}
+	return tx.Model(model.Stats{}).
+		Where("resource = ? AND tag = ?", "user", oldName).
+		Update("tag", newName).Error
+}
+
+func HashPortalPassword(password string) (string, error) {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	return string(hash), nil
 }
 
 func (s *ClientService) applyMonthlyQuotaPolicy(tx *gorm.DB, client *model.Client, isNew bool) error {

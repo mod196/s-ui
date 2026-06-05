@@ -19,6 +19,8 @@ type ConnectionInfo struct {
 	Conn       net.Conn
 	PacketConn network.PacketConn
 	Inbound    string
+	User       string
+	Source     string
 	Type       string // "tcp" or "udp"
 }
 
@@ -57,6 +59,8 @@ func (c *ConnTracker) RoutedConnection(ctx context.Context, conn net.Conn, metad
 		ID:      connID,
 		Conn:    conn,
 		Inbound: metadata.Inbound,
+		User:    metadata.User,
+		Source:  metadata.Source.AddrString(),
 		Type:    "tcp",
 	}
 
@@ -71,6 +75,8 @@ func (c *ConnTracker) RoutedPacketConnection(ctx context.Context, conn network.P
 		ID:         connID,
 		PacketConn: conn,
 		Inbound:    metadata.Inbound,
+		User:       metadata.User,
+		Source:     metadata.Source.AddrString(),
 		Type:       "udp",
 	}
 
@@ -97,6 +103,27 @@ func (c *ConnTracker) CloseConnByInbound(inbound string) int {
 		}
 	}
 	return closedCount
+}
+
+func (c *ConnTracker) CountByUser(user string) (int, int) {
+	c.access.Lock()
+	defer c.access.Unlock()
+
+	connections := 0
+	sources := map[string]bool{}
+	for _, connInfo := range c.connections {
+		if connInfo.User != user {
+			continue
+		}
+		connections++
+		if connInfo.Source != "" {
+			sources[connInfo.Source] = true
+		}
+	}
+	if len(sources) > 0 {
+		return len(sources), connections
+	}
+	return connections, connections
 }
 
 func (c *ConnTracker) trackConnection(connID string, connInfo *ConnectionInfo) {
